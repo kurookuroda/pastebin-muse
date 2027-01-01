@@ -54,7 +54,7 @@ JSON 形式（`{"content": "...", "language": "python", "ttl": "7d"}`）も受�
 
 1. KV 名前空間を作る: `npx wrangler kv namespace create PASTES`
 2. 出力された id を `wrangler.toml` の `id` に書く
-   （`preview_id` は手元でリモート KV を使う場合だけ必要です）
+   （`preview_id` は手元でリモート KV を使う場合だけ足します）
 3. 合言葉をシークレットとして登録する:
    `openssl rand -base64 32` で作った文字列を
    `npx wrangler secret put POST_TOKEN` に渡す
