@@ -49,16 +49,16 @@ JSON 形式（`{"content": "...", "language": "python", "ttl": "7d"}`）も受�
 
 ## 配置（デプロイ）
 
-配置先の Cloudflare アカウントとドメインは、まだ決めていません。
-決まったら次の順で進めます。
+URL はまず `workers.dev` を使います。次の順で進めます。
 
 1. KV 名前空間を作る: `npx wrangler kv namespace create PASTES`
 2. 出力された id を `wrangler.toml` の `id` に書く
    （`preview_id` は手元でリモート KV を使う場合だけ足します）
-3. 合言葉をシークレットとして登録する:
+3. `npm run deploy`
+4. 合言葉をシークレットとして登録する:
    `openssl rand -base64 32` で作った文字列を
    `npx wrangler secret put POST_TOKEN` に渡す
-4. `npm run deploy`
+   （登録が済むまで、投稿はすべて503で拒否されます）
 
 合言葉はコードや `wrangler.toml` には書きません。
 登録を忘れて配置しても投稿はすべて拒否されます（公開の貼り付け場にはなりません）。
