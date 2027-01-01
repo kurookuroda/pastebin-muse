@@ -4,7 +4,6 @@
 export interface Env {
   PASTES: KVNamespace;
   POST_TOKEN?: string;
-  VIEW_TOKEN?: string;
 }
 
 interface PasteRecord {
@@ -144,9 +143,7 @@ async function secretEquals(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
-// 閲覧の印（クッキー）。署名の鍵はパスワードから作るので、
-// パスワードを変えると既存の印はすべて無効になる（P13）。
-const VIEW_COOKIE = "pb_view";
+// 閲覧の印（クッキー）。署名の鍵は貼り付けのパスワードハッシュから作る（P13）。
 const VIEW_SESSION_SECONDS = 7 * 24 * 60 * 60;
 
 async function hmacHex(key: string, message: string): Promise<string> {
@@ -196,12 +193,6 @@ async function hasViewCookie(
     return secretEquals(sig, await hmacHex(key, `${scope}:${expiry}`));
   }
   return false;
-}
-
-// サイト全体の閲覧パスワード（VIEW_TOKEN）が設定されている場合だけ門を閉じる。
-async function siteUnlocked(request: Request, env: Env): Promise<boolean> {
-  if (!env.VIEW_TOKEN) return true;
-  return hasViewCookie(request, VIEW_COOKIE, env.VIEW_TOKEN, "site");
 }
 
 async function pasteUnlocked(
@@ -679,32 +670,6 @@ function safeNext(next: string): string {
   return next.startsWith("/") && !next.startsWith("//") ? next : "/";
 }
 
-async function handleSiteUnlock(
-  request: Request,
-  env: Env,
-): Promise<Response> {
-  const form = new URLSearchParams(await readBodyText(request));
-  const next = safeNext(form.get("next") ?? "/");
-  if (!env.VIEW_TOKEN) {
-    return new Response(null, { status: 303, headers: { Location: next } });
-  }
-  const password = form.get("view_password") ?? "";
-  if (!(await secretEquals(password, env.VIEW_TOKEN))) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    return unlockPage("/unlock", next, "パスワードが違います。");
-  }
-  const cookie = await makeViewCookie(
-    VIEW_COOKIE,
-    env.VIEW_TOKEN,
-    "site",
-    VIEW_SESSION_SECONDS,
-  );
-  return new Response(null, {
-    status: 303,
-    headers: { Location: next, "Set-Cookie": cookie },
-  });
-}
-
 async function handlePasteUnlock(
   request: Request,
   env: Env,
@@ -827,17 +792,8 @@ export async function handleRequest(
         },
       });
     }
-    if (path === "/unlock") {
-      if (request.method !== "POST") return errorPage(405, "この方法は使えません。");
-      return await handleSiteUnlock(request, env);
-    }
     if (path === "/") {
-      if (request.method === "GET") {
-        if (!(await siteUnlocked(request, env))) {
-          return unlockPage("/unlock", "/", "このサイトは閲覧パスワードで守られています。");
-        }
-        return formPage();
-      }
+      if (request.method === "GET") return formPage();
       if (request.method === "POST") return await handleFormPost(request, env, origin);
       return errorPage(405, "この方法は使えません。");
     }
@@ -850,9 +806,6 @@ export async function handleRequest(
     const viewMatch = path.match(/^\/p\/([^/]+)$/);
     if (viewMatch) {
       if (request.method !== "GET") return errorPage(405, "この方法は使えません。");
-      if (!(await siteUnlocked(request, env))) {
-        return unlockPage("/unlock", path, "このサイトは閲覧パスワードで守られています。");
-      }
       const record = await loadPaste(env, viewMatch[1]);
       if (record === null) return notFoundPage();
       if (!(await pasteUnlocked(request, viewMatch[1], record))) {
@@ -870,8 +823,7 @@ export async function handleRequest(
       const record = await loadPaste(env, rawMatch[1]);
       if (
         record !== null &&
-        (!(await siteUnlocked(request, env)) ||
-          !(await pasteUnlocked(request, rawMatch[1], record)))
+        !(await pasteUnlocked(request, rawMatch[1], record))
       ) {
         return new Response("パスワードが必要です\n", {
           status: 401,
@@ -900,9 +852,6 @@ export async function handleRequest(
     const unlockMatch = path.match(/^\/p\/([^/]+)\/unlock$/);
     if (unlockMatch) {
       if (request.method !== "POST") return errorPage(405, "この方法は使えません。");
-      if (!(await siteUnlocked(request, env))) {
-        return unlockPage("/unlock", `/p/${unlockMatch[1]}`, "このサイトは閲覧パスワードで守られています。");
-      }
       return await handlePasteUnlock(request, env, unlockMatch[1]);
     }
     const deleteMatch = path.match(/^\/p\/([^/]+)\/delete$/);

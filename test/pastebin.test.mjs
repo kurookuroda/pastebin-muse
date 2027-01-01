@@ -1,4 +1,4 @@
-// SPEC.md の検証計画 1〜14 に対応するテスト。
+// SPEC.md の検証計画 1〜13 に対応するテスト。
 // KV はモックに差し替え、Worker 本体（src/index.ts）を直接呼ぶ。
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -416,61 +416,8 @@ test("12. BOM の保持、削除失敗の文言、frame-ancestors", async () => 
   assert.match(await del.text(), /本日の上限に達した可能性/);
 });
 
-test("13. サイト全体の閲覧パスワード（VIEW_TOKEN）", async () => {
-  const env = { ...makeEnv(), VIEW_TOKEN: "view-secret" };
-  const created = await postApiJson(env, { content: "secret body" });
-  assert.equal(created.status, 201);
-  const { id } = await created.json();
 
-  // 印が無ければ表示も raw もトップも開けない
-  assert.equal((await handleRequest(req(`/p/${id}`), env)).status, 401);
-  assert.equal((await handleRequest(req(`/raw/${id}`), env)).status, 401);
-  assert.equal((await handleRequest(req("/"), env)).status, 401);
-
-  // 間違ったパスワードでは開けない
-  const wrong = await handleRequest(
-    req("/unlock", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: formBody({ view_password: "wrong", next: `/p/${id}` }),
-    }),
-    env,
-  );
-  assert.equal(wrong.status, 401);
-
-  // 正しいパスワードで印が付き、表示と raw が開ける
-  const unlock = await handleRequest(
-    req("/unlock", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: formBody({ view_password: "view-secret", next: `/p/${id}` }),
-    }),
-    env,
-  );
-  assert.equal(unlock.status, 303);
-  const cookie = unlock.headers.get("set-cookie").split(";")[0];
-  const view = await handleRequest(
-    req(`/p/${id}`, { headers: { cookie } }),
-    env,
-  );
-  assert.equal(view.status, 200);
-  assert.match(await view.text(), /secret body/);
-  const raw = await handleRequest(
-    req(`/raw/${id}`, { headers: { cookie } }),
-    env,
-  );
-  assert.equal(await raw.text(), "secret body");
-
-  // パスワードを変えると既存の印は無効になる
-  const changed = { ...env, VIEW_TOKEN: "new-view-secret" };
-  assert.equal(
-    (await handleRequest(req(`/p/${id}`, { headers: { cookie } }), changed))
-      .status,
-    401,
-  );
-});
-
-test("14. 貼り付けごとの閲覧パスワード", async () => {
+test("13. 貼り付けごとの閲覧パスワード", async () => {
   const env = makeEnv();
   const created = await postApiJson(env, {
     content: "locked body",
