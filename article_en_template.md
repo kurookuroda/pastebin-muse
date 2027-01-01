@@ -367,7 +367,7 @@ Problems met while actually building and deploying this, or likely to be met.
 ## Chapter 14: Safety notes
 
 - A paste without a view password can be read by anyone who knows its URL. Do not paste secrets. A short lifetime still allows reading within that lifetime
-- View-password attempts are limited to 2 per minute. Still avoid short or guessable patterns; use a long random string
+- View-password attempts are limited to 2 per minute. Still avoid short or guessable patterns; use a long random string. The limit is per paste, so if someone keeps entering wrong passwords, even the right password cannot open it during that minute
 - Make the token a long random string, and never write it in code, a repository, or a chat
 - If the token may have leaked, generate a new one and register it again with `wrangler secret put POST_TOKEN`. The old token stops working immediately
 - The delete token is shown once per paste. Fail to keep it and the paste cannot be deleted until it expires
@@ -442,6 +442,14 @@ id = "<the id printed when you create the KV namespace>"
 # Never write the post token here.
 # Deployed: `wrangler secret put POST_TOKEN`.
 # Locally: .dev.vars (see Chapter 8).
+
+# View-password attempt limit: at most 2 entries per minute for the same paste
+# (approximate per Cloudflare location). namespace_id is an integer string,
+# unique within your account.
+[[ratelimits]]
+name = "UNLOCK_LIMITER"
+namespace_id = "1001"
+simple = { limit = 2, period = 60 }
 ```
 
 ### .dev.vars.example
