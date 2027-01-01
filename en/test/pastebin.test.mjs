@@ -1,4 +1,4 @@
-// Tests for verification items 1-12 in SPEC.md.
+// Tests for verification items 1-14 in SPEC.md.
 // KV is replaced with a mock; the Worker (src/index.ts) is called directly.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -414,4 +414,107 @@ test("12. BOM kept, delete-failure wording, frame-ancestors", async () => {
   );
   assert.equal(del.status, 503);
   assert.match(await del.text(), /daily limit may have been reached/);
+});
+
+test("13. site-wide view password (VIEW_TOKEN)", async () => {
+  const env = { ...makeEnv(), VIEW_TOKEN: "view-secret" };
+  const created = await postApiJson(env, { content: "secret body" });
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+
+  // Without the pass, view, raw and top page are all closed
+  assert.equal((await handleRequest(req(`/p/${id}`), env)).status, 401);
+  assert.equal((await handleRequest(req(`/raw/${id}`), env)).status, 401);
+  assert.equal((await handleRequest(req("/"), env)).status, 401);
+
+  // A wrong password does not open it
+  const wrong = await handleRequest(
+    req("/unlock", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: formBody({ view_password: "wrong", next: `/p/${id}` }),
+    }),
+    env,
+  );
+  assert.equal(wrong.status, 401);
+
+  // The right password sets the pass; view and raw open
+  const unlock = await handleRequest(
+    req("/unlock", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: formBody({ view_password: "view-secret", next: `/p/${id}` }),
+    }),
+    env,
+  );
+  assert.equal(unlock.status, 303);
+  const cookie = unlock.headers.get("set-cookie").split(";")[0];
+  const view = await handleRequest(
+    req(`/p/${id}`, { headers: { cookie } }),
+    env,
+  );
+  assert.equal(view.status, 200);
+  assert.match(await view.text(), /secret body/);
+  const raw = await handleRequest(
+    req(`/raw/${id}`, { headers: { cookie } }),
+    env,
+  );
+  assert.equal(await raw.text(), "secret body");
+
+  // Changing the password invalidates existing passes
+  const changed = { ...env, VIEW_TOKEN: "new-view-secret" };
+  assert.equal(
+    (await handleRequest(req(`/p/${id}`, { headers: { cookie } }), changed))
+      .status,
+    401,
+  );
+});
+
+test("14. per-paste view password", async () => {
+  const env = makeEnv();
+  const created = await postApiJson(env, {
+    content: "locked body",
+    view_password: "paste-secret",
+  });
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+
+  // The password itself is not stored
+  const stored = [...env.PASTES.map.values()].join("");
+  assert.ok(!stored.includes("paste-secret"));
+
+  assert.equal((await handleRequest(req(`/p/${id}`), env)).status, 401);
+  assert.equal((await handleRequest(req(`/raw/${id}`), env)).status, 401);
+
+  const wrong = await handleRequest(
+    req(`/p/${id}/unlock`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: formBody({ view_password: "wrong", next: `/p/${id}` }),
+    }),
+    env,
+  );
+  assert.equal(wrong.status, 401);
+
+  const unlock = await handleRequest(
+    req(`/p/${id}/unlock`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: formBody({ view_password: "paste-secret", next: `/p/${id}` }),
+    }),
+    env,
+  );
+  assert.equal(unlock.status, 303);
+  const cookie = unlock.headers.get("set-cookie").split(";")[0];
+  const view = await handleRequest(
+    req(`/p/${id}`, { headers: { cookie } }),
+    env,
+  );
+  assert.equal(view.status, 200);
+  assert.match(await view.text(), /locked body/);
+
+  // A paste without a password opens as before
+  const open = await postApiJson(env, { content: "open body" });
+  const { id: openId } = await open.json();
+  assert.equal((await handleRequest(req(`/p/${openId}`), env)).status, 200);
 });

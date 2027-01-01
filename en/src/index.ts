@@ -1,9 +1,10 @@
 // pastebin: Cloudflare Workers + KV
-// Follows the specification in ../SPEC.md (decisions P1-P12).
+// Follows the specification in ../SPEC.md (decisions P1-P13).
 
 export interface Env {
   PASTES: KVNamespace;
   POST_TOKEN?: string;
+  VIEW_TOKEN?: string;
 }
 
 interface PasteRecord {
@@ -14,6 +15,7 @@ interface PasteRecord {
   created_at: string;
   expires_at: string;
   delete_token_hash: string;
+  view_password_hash?: string;
 }
 
 const LANGUAGES = [
@@ -142,6 +144,80 @@ async function secretEquals(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
+// Viewing pass (cookie). The signing key derives from the password,
+// so changing the password invalidates every existing pass (P13).
+const VIEW_COOKIE = "pb_view";
+const VIEW_SESSION_SECONDS = 7 * 24 * 60 * 60;
+
+async function hmacHex(key: string, message: string): Promise<string> {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(key),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign(
+    "HMAC",
+    cryptoKey,
+    new TextEncoder().encode(message),
+  );
+  return [...new Uint8Array(sig)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function makeViewCookie(
+  name: string,
+  key: string,
+  scope: string,
+  seconds: number,
+): Promise<string> {
+  const expiry = Math.floor(Date.now() / 1000) + seconds;
+  const sig = await hmacHex(key, `${scope}:${expiry}`);
+  return `${name}=${expiry}.${sig}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+async function hasViewCookie(
+  request: Request,
+  name: string,
+  key: string,
+  scope: string,
+): Promise<boolean> {
+  const cookie = request.headers.get("cookie") ?? "";
+  for (const part of cookie.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k !== name) continue;
+    const [expiryText, sig] = rest.join("=").split(".");
+    const expiry = Number(expiryText);
+    if (!Number.isFinite(expiry) || expiry <= Date.now() / 1000 || !sig) {
+      return false;
+    }
+    return secretEquals(sig, await hmacHex(key, `${scope}:${expiry}`));
+  }
+  return false;
+}
+
+// The gate closes only when a site-wide view password (VIEW_TOKEN) is set.
+async function siteUnlocked(request: Request, env: Env): Promise<boolean> {
+  if (!env.VIEW_TOKEN) return true;
+  return hasViewCookie(request, VIEW_COOKIE, env.VIEW_TOKEN, "site");
+}
+
+async function pasteUnlocked(
+  request: Request,
+  id: string,
+  record: PasteRecord,
+): Promise<boolean> {
+  if (!record.view_password_hash) return true;
+  return hasViewCookie(
+    request,
+    `pb_p_${id}`,
+    record.view_password_hash,
+    `paste:${id}`,
+  );
+}
+
 function formatUtc(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -171,12 +247,17 @@ const SECURITY_HEADERS: Record<string, string> = {
     "form-action 'self'; frame-ancestors 'none'",
 };
 
-function htmlResponse(body: string, status = 200): Response {
+function htmlResponse(
+  body: string,
+  status = 200,
+  extraHeaders: Record<string, string> = {},
+): Response {
   return new Response(body, {
     status,
     headers: {
       ...SECURITY_HEADERS,
       "Content-Type": "text/html; charset=utf-8",
+      ...extraHeaders,
     },
   });
 }
@@ -237,6 +318,23 @@ Wait a moment and reload.</p>
   );
 }
 
+function unlockPage(action: string, next: string, message: string): Response {
+  return htmlResponse(
+    page(
+      "Password required",
+      `<h1>Password required</h1>
+<p>${escapeHtml(message)}</p>
+<form method="post" action="${escapeHtml(action)}">
+<input type="hidden" name="next" value="${escapeHtml(next)}">
+<p><label>View password<br>
+<input type="password" name="view_password" autocomplete="current-password" required></label></p>
+<p><button type="submit">Open</button></p>
+</form>`,
+    ),
+    401,
+  );
+}
+
 // ---------- input ----------
 
 class HttpError extends Error {
@@ -287,6 +385,7 @@ interface PasteInput {
   language: string;
   content: string;
   ttl: string;
+  viewPassword: string;
 }
 
 function validateInput(input: PasteInput): void {
@@ -304,6 +403,9 @@ function validateInput(input: PasteInput): void {
   }
   if (!(input.ttl in TTL_SECONDS)) {
     throw new HttpError(400, "The lifetime is not valid.");
+  }
+  if ([...input.viewPassword].length > 200) {
+    throw new HttpError(400, "The view password is too long (limit 200 characters).");
   }
 }
 
@@ -326,6 +428,11 @@ async function createPaste(
     expires_at: expires.toISOString(),
     delete_token_hash: await sha256Hex(deleteToken),
   };
+  if (input.viewPassword) {
+    // Store only a salted hash, never the password itself (P13).
+    const salt = randomToken();
+    record.view_password_hash = `${salt}:${await sha256Hex(`${salt}:${input.viewPassword}`)}`;
+  }
   try {
     // No existence check before saving (P4: do not leave a cached "missing" result).
     await env.PASTES.put(`paste:${id}`, JSON.stringify(record), {
@@ -399,6 +506,8 @@ ${languageOptions}
 ${ttlOptions}
 </select></label>
 </p>
+<p><label>View password (optional; applies to this paste only)<br>
+<input type="password" name="view_password" autocomplete="new-password"></label></p>
 <p><label>Post token<br>
 <input type="password" name="post_token" autocomplete="current-password" required></label></p>
 <p><button type="submit">Create paste</button></p>
@@ -494,6 +603,7 @@ async function handleFormPost(
     // Normalize form line endings (CRLF) to LF (P7).
     content: (form.get("content") ?? "").replace(/\r\n?/g, "\n"),
     ttl: form.get("ttl") ?? DEFAULT_TTL,
+    viewPassword: form.get("view_password") ?? "",
   };
   const result = await createPaste(env, origin, input);
   return successPage(result);
@@ -524,7 +634,7 @@ async function handleApiPost(
   }
   let input: PasteInput;
   if (contentType === "text/plain") {
-    input = { title: "", language: "text", content: body, ttl: DEFAULT_TTL };
+    input = { title: "", language: "text", content: body, ttl: DEFAULT_TTL, viewPassword: "" };
   } else {
     let data: Record<string, unknown>;
     try {
@@ -539,7 +649,7 @@ async function handleApiPost(
     if (typeof data.content !== "string") {
       return jsonResponse({ error: "content is required." }, 400);
     }
-    for (const key of ["title", "language", "ttl"] as const) {
+    for (const key of ["title", "language", "ttl", "view_password"] as const) {
       if (data[key] !== undefined && typeof data[key] !== "string") {
         return jsonResponse({ error: `${key} must be a string.` }, 400);
       }
@@ -549,6 +659,7 @@ async function handleApiPost(
       language: (data.language as string) ?? "text",
       content: data.content,
       ttl: (data.ttl as string) ?? DEFAULT_TTL,
+      viewPassword: (data.view_password as string) ?? "",
     };
   }
   const result = await createPaste(env, origin, input);
@@ -562,6 +673,78 @@ async function handleApiPost(
     },
     201,
   );
+}
+
+function safeNext(next: string): string {
+  return next.startsWith("/") && !next.startsWith("//") ? next : "/";
+}
+
+async function handleSiteUnlock(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const form = new URLSearchParams(await readBodyText(request));
+  const next = safeNext(form.get("next") ?? "/");
+  if (!env.VIEW_TOKEN) {
+    return new Response(null, { status: 303, headers: { Location: next } });
+  }
+  const password = form.get("view_password") ?? "";
+  if (!(await secretEquals(password, env.VIEW_TOKEN))) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return unlockPage("/unlock", next, "The password is wrong.");
+  }
+  const cookie = await makeViewCookie(
+    VIEW_COOKIE,
+    env.VIEW_TOKEN,
+    "site",
+    VIEW_SESSION_SECONDS,
+  );
+  return new Response(null, {
+    status: 303,
+    headers: { Location: next, "Set-Cookie": cookie },
+  });
+}
+
+async function handlePasteUnlock(
+  request: Request,
+  env: Env,
+  id: string,
+): Promise<Response> {
+  const form = new URLSearchParams(await readBodyText(request));
+  const next = safeNext(form.get("next") ?? `/p/${id}`);
+  const record = await loadPaste(env, id);
+  if (record === null) return notFoundPage();
+  if (!record.view_password_hash) {
+    return new Response(null, { status: 303, headers: { Location: next } });
+  }
+  const [salt, hash] = record.view_password_hash.split(":");
+  const password = form.get("view_password") ?? "";
+  const candidate = await sha256Hex(`${salt}:${password}`);
+  if (!(await secretEquals(candidate, hash ?? ""))) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return unlockPage(
+      `/p/${id}/unlock`,
+      next,
+      "The password for this paste is wrong.",
+    );
+  }
+  const seconds = Math.max(
+    60,
+    Math.min(
+      VIEW_SESSION_SECONDS,
+      Math.floor((Date.parse(record.expires_at) - Date.now()) / 1000),
+    ),
+  );
+  const cookie = await makeViewCookie(
+    `pb_p_${id}`,
+    record.view_password_hash,
+    `paste:${id}`,
+    seconds,
+  );
+  return new Response(null, {
+    status: 303,
+    headers: { Location: next, "Set-Cookie": cookie },
+  });
 }
 
 async function handleDelete(
@@ -644,8 +827,17 @@ export async function handleRequest(
         },
       });
     }
+    if (path === "/unlock") {
+      if (request.method !== "POST") return errorPage(405, "This method is not allowed.");
+      return await handleSiteUnlock(request, env);
+    }
     if (path === "/") {
-      if (request.method === "GET") return formPage();
+      if (request.method === "GET") {
+        if (!(await siteUnlocked(request, env))) {
+          return unlockPage("/unlock", "/", "This site is protected by a view password.");
+        }
+        return formPage();
+      }
       if (request.method === "POST") return await handleFormPost(request, env, origin);
       return errorPage(405, "This method is not allowed.");
     }
@@ -658,14 +850,37 @@ export async function handleRequest(
     const viewMatch = path.match(/^\/p\/([^/]+)$/);
     if (viewMatch) {
       if (request.method !== "GET") return errorPage(405, "This method is not allowed.");
+      if (!(await siteUnlocked(request, env))) {
+        return unlockPage("/unlock", path, "This site is protected by a view password.");
+      }
       const record = await loadPaste(env, viewMatch[1]);
       if (record === null) return notFoundPage();
+      if (!(await pasteUnlocked(request, viewMatch[1], record))) {
+        return unlockPage(
+          `/p/${viewMatch[1]}/unlock`,
+          path,
+          "This paste has a password.",
+        );
+      }
       return viewPage(viewMatch[1], record, origin);
     }
     const rawMatch = path.match(/^\/raw\/([^/]+)$/);
     if (rawMatch) {
       if (request.method !== "GET") return errorPage(405, "This method is not allowed.");
       const record = await loadPaste(env, rawMatch[1]);
+      if (
+        record !== null &&
+        (!(await siteUnlocked(request, env)) ||
+          !(await pasteUnlocked(request, rawMatch[1], record)))
+      ) {
+        return new Response("Password required\n", {
+          status: 401,
+          headers: {
+            ...SECURITY_HEADERS,
+            "Content-Type": "text/plain; charset=utf-8",
+          },
+        });
+      }
       if (record === null) {
         return new Response("Not found\n", {
           status: 404,
@@ -681,6 +896,14 @@ export async function handleRequest(
           "Content-Type": "text/plain; charset=utf-8",
         },
       });
+    }
+    const unlockMatch = path.match(/^\/p\/([^/]+)\/unlock$/);
+    if (unlockMatch) {
+      if (request.method !== "POST") return errorPage(405, "This method is not allowed.");
+      if (!(await siteUnlocked(request, env))) {
+        return unlockPage("/unlock", `/p/${unlockMatch[1]}`, "This site is protected by a view password.");
+      }
+      return await handlePasteUnlock(request, env, unlockMatch[1]);
     }
     const deleteMatch = path.match(/^\/p\/([^/]+)\/delete$/);
     if (deleteMatch) {

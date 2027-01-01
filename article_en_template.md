@@ -106,6 +106,8 @@ That last one, "503 when not configured", matters. Deploy before registering the
 
 **Display** escapes the title and content as HTML, and syntax highlighting is done in the browser by highlight.js (version pinned, with an SRI tamper-check value). With JavaScript disabled it still reads as plain text. Every page carries `noindex` (keep out of search engines) and headers that leave no copy in caches.
 
+**View passwords** come in two layers. The first is site-wide: set the `VIEW_TOKEN` secret and the top page, view pages, and raw open only in a browser holding the pass (a signed cookie, 7 days) from entering the password. Leave it unset and anyone with a URL can read, as before. Changing it is just registering a new value with `npx wrangler secret put VIEW_TOKEN`; no redeployment is needed. The pass's signing key derives from the password, so changing it invalidates every existing pass and everyone starts again from entering the new password. Use this to remove someone. The second layer is per paste, optionally set when posting. Only a salted hash is stored, and the view page and raw open only in a browser holding that paste's own pass. A wrong password entry waits 0.5 seconds. There is no rate limit, so make the site-wide password a long random string.
+
 **What is left out** is decided too: accounts, editing, history, search, Markdown rendering, "delete after one read", and binary data such as images. If you want any of these later, revisit the design then. "Delete after one read" in particular fits badly with KV propagation delay, so needing it means reconsidering the storage itself.
 
 ## Chapter 5: The files
@@ -120,9 +122,9 @@ pastebin-workers-kv/
 ├── .dev.vars.example     example local token file
 ├── .gitignore            what stays out of the repository
 ├── src/
-│   └── index.ts          the program itself (about 700 lines)
+│   └── index.ts          the program itself (about 900 lines)
 └── test/
-    └── pastebin.test.mjs 12 tests
+    └── pastebin.test.mjs 14 tests
 ```
 
 There are no static files. HTML, CSS, and JavaScript are all returned by the program as strings. Fewer files make deployment and moving house easier.
@@ -131,7 +133,7 @@ Every file is given in full in the appendix. Here, just take in their roles.
 
 ## Chapter 6: Reading the code
 
-The program `src/index.ts` is about 700 lines, made of these parts.
+The program `src/index.ts` is about 900 lines, made of these parts.
 
 **Constants and types** — the language list, lifetime choices, limits, and the stored record's type. The specification's numbers are gathered here; scattered around, they get missed when changed later.
 
@@ -157,7 +159,7 @@ Times on the view and success pages are shown in UTC.
 
 ## Chapter 7: Tests
 
-There are 12 tests, matching the specification's verification plan: 401 for a missing or wrong token, 503 when the token is not configured, 400 for empty content, 413 over the limit, 400 for a language outside the list, line endings becoming LF, BOM kept, JSON shape checks, 403 for a wrong delete token, 200 for a correct deletion and 404 after it, 404 for an expired paste, and so on.
+There are 14 tests, matching the specification's verification plan: 401 for a missing or wrong token, 503 when the token is not configured, 400 for empty content, 413 over the limit, 400 for a language outside the list, line endings becoming LF, BOM kept, JSON shape checks, 403 for a wrong delete token, 200 for a correct deletion and 404 after it, 404 for an expired paste, the view-password gates opening and closing, and so on.
 
 The tests use only Node's standard features. KV storage is replaced inside the tests with a stand-in (an in-memory store). How propagation delay behaves in real KV cannot be checked by tests; that part is checked in the field after deployment.
 
@@ -371,7 +373,7 @@ Problems met while actually building and deploying this, or likely to be met.
 
 ## Chapter 15: Summary
 
-The core of a pastebin is "accept content and a language, save it under a random ID, and show it at that ID's URL". The parts are Workers (where it runs), KV (where it is stored), and the post token (where the secret lives), and the program is one TypeScript file of about 700 lines.
+The core of a pastebin is "accept content and a language, save it under a random ID, and show it at that ID's URL". The parts are Workers (where it runs), KV (where it is stored), and the post token (where the secret lives), and the program is one TypeScript file of about 900 lines.
 
 The design decisions that paid off: token required with 503 when unconfigured, no existence check before saving, no redirect from the success page, and a mandatory lifetime. All of them came from KV's propagation delay and from the personal-use purpose.
 
@@ -490,6 +492,9 @@ Specification:
 - Content at most 256 KiB, whole body 1 MiB, title 100 characters,
   languages from a fixed list of 20
 - Unconfigured post token: every post is 503. Wrong token: 401
+- View passwords in two layers: site-wide via the VIEW_TOKEN secret
+  (change by secret put alone, no redeploy; changing invalidates passes),
+  and per-paste, optional at posting, salted hash only
 - Form posts normalize line endings to LF. API posts save as-is, BOM kept
 - Delete token shown once; only its SHA-256 hash is stored
 - Highlighting by highlight.js (pinned version + SRI);

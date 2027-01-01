@@ -3,9 +3,12 @@
 テキストを貼り付けて URL で共有する、小さな pastebin です。
 サーバーを持たず、Cloudflare Workers（プログラム）と Workers KV（保存先）で動きます。
 
-仕様は [SPEC.md](SPEC.md)（決定 P1〜P12）です。要点は次のとおりです。
+仕様は [SPEC.md](SPEC.md)（決定 P1〜P13）です。要点は次のとおりです。
 
 - 閲覧は URL を知る人なら誰でもできます。投稿には合言葉が要ります。
+- 閲覧にも鍵を付けられます。サイト全体の閲覧パスワード（シークレット `VIEW_TOKEN`、
+  変更は `npx wrangler secret put VIEW_TOKEN` だけで再配置不要。変更すると全員の印が無効）と、
+  貼り付けごとの閲覧パスワード（投稿時に任意）の両方があります。
 - 期限は 5分 / 10分 / 30分 / 1時間 / 1日 / 7日 / 30日 から選びます（既定7日、無期限なし）。
   期限が来ると KV が自動で消します。
 - 本文は 256 KiB まで。言語を選ぶとブラウザ側で色付けされます。
@@ -30,7 +33,7 @@ npm run dev
 ## テスト
 
 ```sh
-npm test          # SPEC.md の検証計画 1〜12 に対応する12件
+npm test          # SPEC.md の検証計画 1〜14 に対応する14件
 npm run typecheck # TypeScript の型検査
 ```
 
@@ -45,6 +48,7 @@ curl -H "X-Post-Token: $TOKEN" -H "Content-Type: text/plain" \
 `--data-binary` の既定の `Content-Type` はフォーム形式なので、
 `text/plain` の指定と合言葉の両方が要ります。
 JSON 形式（`{"content": "...", "language": "python", "ttl": "7d"}`）も受け付けます。
+貼り付けごとの閲覧パスワードは JSON の `"view_password"` で付けられます。
 応答には URL と削除トークンが入ります。
 
 ## 配置（デプロイ）
@@ -75,6 +79,6 @@ URL はまず `workers.dev` を使います。次の順で進めます。
 ## ファイル
 
 - `src/index.ts` ― Worker 本体（経路、画面、保存、削除）
-- `test/pastebin.test.mjs` ― テスト12件
+- `test/pastebin.test.mjs` ― テスト14件
 - `wrangler.toml` ― KV の接続設定
-- `SPEC.md` ― 仕様（決定 P1〜P12）
+- `SPEC.md` ― 仕様（決定 P1〜P13）

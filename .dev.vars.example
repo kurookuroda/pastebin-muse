@@ -2,3 +2,5 @@
 # このファイルを .dev.vars にコピーして、長いランダム文字列に差し替える。
 # 例: openssl rand -base64 32
 POST_TOKEN="replace-with-a-long-random-string"
+# 任意。設定するとサイト全体に閲覧パスワードが付く（P13）。
+# VIEW_TOKEN=ここに閲覧パスワードを書く
