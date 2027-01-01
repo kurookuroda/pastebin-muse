@@ -23,12 +23,18 @@ const LANGUAGES = [
 ] as const;
 
 const TTL_SECONDS: Record<string, number> = {
+  "5m": 5 * 60,
+  "10m": 10 * 60,
+  "30m": 30 * 60,
   "1h": 60 * 60,
   "1d": 24 * 60 * 60,
   "7d": 7 * 24 * 60 * 60,
   "30d": 30 * 24 * 60 * 60,
 };
 const TTL_LABELS: Record<string, string> = {
+  "5m": "5分",
+  "10m": "10分",
+  "30m": "30分",
   "1h": "1時間",
   "1d": "1日",
   "7d": "7日",

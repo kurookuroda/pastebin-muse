@@ -129,6 +129,13 @@ test("3. API 投稿（JSON とテキストそのまま）", async () => {
   assert.ok(data.delete_token.length >= 40);
   assert.equal(env.PASTES.putOptions[0].options.expirationTtl, 3600);
 
+  // 短い期限（5分・10分・30分）も選べる
+  for (const [ttl, seconds] of [["5m", 300], ["10m", 600], ["30m", 1800]]) {
+    const r = await postApiJson(env, { content: "x", ttl });
+    assert.equal(r.status, 201);
+    assert.equal(env.PASTES.putOptions.at(-1).options.expirationTtl, seconds);
+  }
+
   // curl の例（P9）と同じ形: 合言葉と text/plain の両方を指定する
   const res2 = await handleRequest(
     req("/api/pastes", {
