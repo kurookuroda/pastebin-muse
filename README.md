@@ -32,7 +32,7 @@ npm run dev
 ## テスト
 
 ```sh
-npm test          # SPEC.md の検証計画 1〜13 に対応する13件
+npm test          # SPEC.md の検証計画 1〜14 に対応する14件
 npm run typecheck # TypeScript の型検査
 ```
 
@@ -78,6 +78,6 @@ URL はまず `workers.dev` を使います。次の順で進めます。
 ## ファイル
 
 - `src/index.ts` ― Worker 本体（経路、画面、保存、削除）
-- `test/pastebin.test.mjs` ― テスト13件
+- `test/pastebin.test.mjs` ― テスト14件
 - `wrangler.toml` ― KV の接続設定
 - `SPEC.md` ― 仕様（決定 P1〜P13）

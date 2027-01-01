@@ -19,3 +19,9 @@ id = "79cbe411e3224899a44fbdadedeac217"
 name = "UNLOCK_LIMITER"
 namespace_id = "1001"
 simple = { limit = 2, period = 60 }
+
+# 接続元IPごとの回数制限。KVを読む経路は1分間に10回まで（P14）。
+[[ratelimits]]
+name = "IP_LIMITER"
+namespace_id = "1002"
+simple = { limit = 10, period = 60 }

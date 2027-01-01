@@ -1,11 +1,13 @@
 // pastebin: Cloudflare Workers + KV
-// Follows the specification in ../SPEC.md (decisions P1-P13).
+// Follows the specification in ../SPEC.md (decisions P1-P14).
 
 export interface Env {
   PASTES: KVNamespace;
   POST_TOKEN?: string;
   // View-password attempt limit (ratelimits in wrangler.toml, 2 per minute).
   UNLOCK_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  // Per-IP rate limit (ratelimits in wrangler.toml, 10 per minute, P14).
+  IP_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 interface PasteRecord {
@@ -774,6 +776,18 @@ if (window.hljs) {
 }
 `;
 
+// Rate limit for routes that read KV (P14). Beyond it, 429 without touching KV.
+async function ipLimitResponse(
+  request: Request,
+  env: Env,
+): Promise<Response | null> {
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!env.IP_LIMITER || !ip) return null;
+  const { success } = await env.IP_LIMITER.limit({ key: `ip:${ip}` });
+  if (success) return null;
+  return errorPage(429, "Too many accesses. Wait about a minute and try again.");
+}
+
 export async function handleRequest(
   request: Request,
   env: Env,
@@ -809,6 +823,8 @@ export async function handleRequest(
     const viewMatch = path.match(/^\/p\/([^/]+)$/);
     if (viewMatch) {
       if (request.method !== "GET") return errorPage(405, "This method is not allowed.");
+      const limited = await ipLimitResponse(request, env);
+      if (limited) return limited;
       const record = await loadPaste(env, viewMatch[1]);
       if (record === null) return notFoundPage();
       if (!(await pasteUnlocked(request, viewMatch[1], record))) {
@@ -822,6 +838,8 @@ export async function handleRequest(
     const rawMatch = path.match(/^\/raw\/([^/]+)$/);
     if (rawMatch) {
       if (request.method !== "GET") return errorPage(405, "This method is not allowed.");
+      const limited = await ipLimitResponse(request, env);
+      if (limited) return limited;
       const record = await loadPaste(env, rawMatch[1]);
       if (
         record !== null &&
@@ -854,11 +872,15 @@ export async function handleRequest(
     const unlockMatch = path.match(/^\/p\/([^/]+)\/unlock$/);
     if (unlockMatch) {
       if (request.method !== "POST") return errorPage(405, "This method is not allowed.");
+      const limited = await ipLimitResponse(request, env);
+      if (limited) return limited;
       return await handlePasteUnlock(request, env, unlockMatch[1]);
     }
     const deleteMatch = path.match(/^\/p\/([^/]+)\/delete$/);
     if (deleteMatch) {
       if (request.method !== "POST") return errorPage(405, "This method is not allowed.");
+      const limited = await ipLimitResponse(request, env);
+      if (limited) return limited;
       return await handleDelete(request, env, deleteMatch[1]);
     }
     return notFoundPage();

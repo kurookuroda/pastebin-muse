@@ -7,14 +7,20 @@ ROOT = pathlib.Path(__file__).parent
 EN = ROOT / "en"
 
 SRC = [
+    ('// 接続元IPごとの回数制限（wrangler.toml の ratelimits、1分間に10回、P14）。',
+     '// Per-IP rate limit (ratelimits in wrangler.toml, 10 per minute, P14).'),
+    ('// KVを読む経路の回数制限（P14）。超えたらKVに触らず429を返す。',
+     '// Rate limit for routes that read KV (P14). Beyond it, 429 without touching KV.'),
+    ('"アクセスが多すぎます。1分ほど待ってから試してください。"',
+     '"Too many accesses. Wait about a minute and try again."'),
     ('// 閲覧パスワードの試行回数制限（wrangler.toml の ratelimits、1分間に2回）。',
      '// View-password attempt limit (ratelimits in wrangler.toml, 2 per minute).'),
     ('"試行回数が多すぎます。1分ほど待ってから試してください。"',
      '"Too many attempts. Wait about a minute and try again."'),
     ('// 転送先は受け取らない。常にこの貼り付けの表示画面へ戻す（外部転送の防止）。',
      '// The redirect target is never taken from input; always back to this paste.'),
-    ('// 仕様は ../SPEC.md（決定 P1〜P13）による。',
-     '// Follows the specification in ../SPEC.md (decisions P1-P13).'),
+    ('// 仕様は ../SPEC.md（決定 P1〜P14）による。',
+     '// Follows the specification in ../SPEC.md (decisions P1-P14).'),
     ('"5m": "5分"', '"5m": "5 minutes"'),
     ('"10m": "10分"', '"10m": "10 minutes"'),
     ('"30m": "30分"', '"30m": "30 minutes"'),
@@ -162,8 +168,8 @@ SRC = [
 ]
 
 TEST = [
-    ('// SPEC.md の検証計画 1〜13 に対応するテスト。\n// KV はモックに差し替え、Worker 本体（src/index.ts）を直接呼ぶ。',
-     '// Tests for verification items 1-13 in SPEC.md.\n// KV is replaced with a mock; the Worker (src/index.ts) is called directly.'),
+    ('// SPEC.md の検証計画 1〜14 に対応するテスト。\n// KV はモックに差し替え、Worker 本体（src/index.ts）を直接呼ぶ。',
+     '// Tests for verification items 1-14 in SPEC.md.\n// KV is replaced with a mock; the Worker (src/index.ts) is called directly.'),
     ('assert.ok(m, "成功画面に URL がある");', 'assert.ok(m, "success page contains the URL");'),
     ('test("1. フォーム投稿から表示まで"', 'test("1. form post through to viewing"'),
     ('title: "題名テスト",', 'title: "Title test",'),
@@ -240,6 +246,10 @@ TEST = [
      '// Even with an external site in next, the redirect target cannot change'),
     ('// 試行回数の制限を超えると429（制限の実体はCloudflare側、ここでは代用品）',
      '// Beyond the attempt limit: 429 (the limiter itself is Cloudflare-side; a stand-in here)'),
+    ('test("14. IPごとの回数制限を超えるとKVを読まず429"',
+     'test("14. beyond the per-IP limit: 429 without reading KV"'),
+    ('// IPが取れない場合は制限を飛ばす',
+     '// Without an IP, the limit is skipped'),
     ('// パスワード無しの貼り付けは今までどおり開ける',
      '// A paste without a password opens as before'),
 ]

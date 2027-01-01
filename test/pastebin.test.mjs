@@ -1,4 +1,4 @@
-// SPEC.md の検証計画 1〜13 に対応するテスト。
+// SPEC.md の検証計画 1〜14 に対応するテスト。
 // KV はモックに差し替え、Worker 本体（src/index.ts）を直接呼ぶ。
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -498,4 +498,31 @@ test("13. 貼り付けごとの閲覧パスワード", async () => {
   const open = await postApiJson(env, { content: "open body" });
   const { id: openId } = await open.json();
   assert.equal((await handleRequest(req(`/p/${openId}`), env)).status, 200);
+});
+
+test("14. IPごとの回数制限を超えるとKVを読まず429", async () => {
+  const env = makeEnv();
+  const created = await postApiJson(env, { content: "body" });
+  const { id } = await created.json();
+  const limited = {
+    ...env,
+    IP_LIMITER: {
+      async limit() {
+        return { success: false };
+      },
+    },
+  };
+  const headers = { "cf-connecting-ip": "203.0.113.1" };
+  const before = env.PASTES.getCount;
+  assert.equal(
+    (await handleRequest(req(`/p/${id}`, { headers }), limited)).status,
+    429,
+  );
+  assert.equal(
+    (await handleRequest(req(`/raw/${id}`, { headers }), limited)).status,
+    429,
+  );
+  assert.equal(env.PASTES.getCount, before);
+  // IPが取れない場合は制限を飛ばす
+  assert.equal((await handleRequest(req(`/p/${id}`), limited)).status, 200);
 });

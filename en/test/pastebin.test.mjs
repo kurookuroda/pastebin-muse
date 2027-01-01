@@ -1,4 +1,4 @@
-// Tests for verification items 1-13 in SPEC.md.
+// Tests for verification items 1-14 in SPEC.md.
 // KV is replaced with a mock; the Worker (src/index.ts) is called directly.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -498,4 +498,31 @@ test("13. per-paste view password", async () => {
   const open = await postApiJson(env, { content: "open body" });
   const { id: openId } = await open.json();
   assert.equal((await handleRequest(req(`/p/${openId}`), env)).status, 200);
+});
+
+test("14. beyond the per-IP limit: 429 without reading KV", async () => {
+  const env = makeEnv();
+  const created = await postApiJson(env, { content: "body" });
+  const { id } = await created.json();
+  const limited = {
+    ...env,
+    IP_LIMITER: {
+      async limit() {
+        return { success: false };
+      },
+    },
+  };
+  const headers = { "cf-connecting-ip": "203.0.113.1" };
+  const before = env.PASTES.getCount;
+  assert.equal(
+    (await handleRequest(req(`/p/${id}`, { headers }), limited)).status,
+    429,
+  );
+  assert.equal(
+    (await handleRequest(req(`/raw/${id}`, { headers }), limited)).status,
+    429,
+  );
+  assert.equal(env.PASTES.getCount, before);
+  // Without an IP, the limit is skipped
+  assert.equal((await handleRequest(req(`/p/${id}`), limited)).status, 200);
 });

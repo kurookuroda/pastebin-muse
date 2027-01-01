@@ -109,6 +109,8 @@ That last one, "503 when not configured", matters. Deploy before registering the
 
 **A view password** can be set per paste, optionally, when posting. Only a salted hash is stored, and the view page and raw open only in a browser holding that paste's own pass (a signed cookie, until the paste expires, at most 7 days). Without one, anyone with the URL can read, as before. There is no site-wide shared password: the more people it is handed to, the more easily it leaks, and a leak means changing it for everyone. A wrong password entry waits 0.5 seconds, and attempts on the same paste are limited to 2 per minute (Cloudflare rate limiting, approximate per location); beyond that the response is 429.
 
+**A per-IP rate limit** also applies. Routes that read KV (view, raw, password entry, deletion) are limited to 10 per minute per source IP, checked before KV is read, so hammering wrong URLs cannot easily exhaust the KV read allowance. The limit is approximate per Cloudflare location.
+
 **What is left out** is decided too: accounts, editing, history, search, Markdown rendering, "delete after one read", and binary data such as images. If you want any of these later, revisit the design then. "Delete after one read" in particular fits badly with KV propagation delay, so needing it means reconsidering the storage itself.
 
 ## Chapter 5: The files
@@ -125,7 +127,7 @@ pastebin-workers-kv/
 ├── src/
 │   └── index.ts          the program itself (about 900 lines)
 └── test/
-    └── pastebin.test.mjs 13 tests
+    └── pastebin.test.mjs 14 tests
 ```
 
 There are no static files. HTML, CSS, and JavaScript are all returned by the program as strings. Fewer files make deployment and moving house easier.
@@ -160,7 +162,7 @@ Times on the view and success pages are shown in UTC.
 
 ## Chapter 7: Tests
 
-There are 13 tests, matching the specification's verification plan: 401 for a missing or wrong token, 503 when the token is not configured, 400 for empty content, 413 over the limit, 400 for a language outside the list, line endings becoming LF, BOM kept, JSON shape checks, 403 for a wrong delete token, 200 for a correct deletion and 404 after it, 404 for an expired paste, the view-password gates opening and closing, and so on.
+There are 14 tests, matching the specification's verification plan: 401 for a missing or wrong token, 503 when the token is not configured, 400 for empty content, 413 over the limit, 400 for a language outside the list, line endings becoming LF, BOM kept, JSON shape checks, 403 for a wrong delete token, 200 for a correct deletion and 404 after it, 404 for an expired paste, the view-password gates opening and closing, and so on.
 
 The tests use only Node's standard features. KV storage is replaced inside the tests with a stand-in (an in-memory store). How propagation delay behaves in real KV cannot be checked by tests; that part is checked in the field after deployment.
 
@@ -450,6 +452,12 @@ id = "<the id printed when you create the KV namespace>"
 name = "UNLOCK_LIMITER"
 namespace_id = "1001"
 simple = { limit = 2, period = 60 }
+
+# Per-IP rate limit: routes that read KV, at most 10 per minute.
+[[ratelimits]]
+name = "IP_LIMITER"
+namespace_id = "1002"
+simple = { limit = 10, period = 60 }
 ```
 
 ### .dev.vars.example
@@ -504,7 +512,8 @@ Specification:
   languages from a fixed list of 20
 - Unconfigured post token: every post is 503. Wrong token: 401
 - Per-paste view password, optional (salted hash only;
-  no site-wide shared password). Attempts limited to 2 per minute
+  no site-wide shared password). Attempts limited to 2 per minute.
+  Routes that read KV limited to 10 per minute per source IP (checked before KV)
 - Form posts normalize line endings to LF. API posts save as-is, BOM kept
 - Delete token shown once; only its SHA-256 hash is stored
 - Highlighting by highlight.js (pinned version + SRI);

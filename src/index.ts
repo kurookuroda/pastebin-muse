@@ -1,11 +1,13 @@
 // pastebin: Cloudflare Workers + KV
-// 仕様は ../SPEC.md（決定 P1〜P13）による。
+// 仕様は ../SPEC.md（決定 P1〜P14）による。
 
 export interface Env {
   PASTES: KVNamespace;
   POST_TOKEN?: string;
   // 閲覧パスワードの試行回数制限（wrangler.toml の ratelimits、1分間に2回）。
   UNLOCK_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  // 接続元IPごとの回数制限（wrangler.toml の ratelimits、1分間に10回、P14）。
+  IP_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 interface PasteRecord {
@@ -774,6 +776,18 @@ if (window.hljs) {
 }
 `;
 
+// KVを読む経路の回数制限（P14）。超えたらKVに触らず429を返す。
+async function ipLimitResponse(
+  request: Request,
+  env: Env,
+): Promise<Response | null> {
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!env.IP_LIMITER || !ip) return null;
+  const { success } = await env.IP_LIMITER.limit({ key: `ip:${ip}` });
+  if (success) return null;
+  return errorPage(429, "アクセスが多すぎます。1分ほど待ってから試してください。");
+}
+
 export async function handleRequest(
   request: Request,
   env: Env,
@@ -809,6 +823,8 @@ export async function handleRequest(
     const viewMatch = path.match(/^\/p\/([^/]+)$/);
     if (viewMatch) {
       if (request.method !== "GET") return errorPage(405, "この方法は使えません。");
+      const limited = await ipLimitResponse(request, env);
+      if (limited) return limited;
       const record = await loadPaste(env, viewMatch[1]);
       if (record === null) return notFoundPage();
       if (!(await pasteUnlocked(request, viewMatch[1], record))) {
@@ -822,6 +838,8 @@ export async function handleRequest(
     const rawMatch = path.match(/^\/raw\/([^/]+)$/);
     if (rawMatch) {
       if (request.method !== "GET") return errorPage(405, "この方法は使えません。");
+      const limited = await ipLimitResponse(request, env);
+      if (limited) return limited;
       const record = await loadPaste(env, rawMatch[1]);
       if (
         record !== null &&
@@ -854,11 +872,15 @@ export async function handleRequest(
     const unlockMatch = path.match(/^\/p\/([^/]+)\/unlock$/);
     if (unlockMatch) {
       if (request.method !== "POST") return errorPage(405, "この方法は使えません。");
+      const limited = await ipLimitResponse(request, env);
+      if (limited) return limited;
       return await handlePasteUnlock(request, env, unlockMatch[1]);
     }
     const deleteMatch = path.match(/^\/p\/([^/]+)\/delete$/);
     if (deleteMatch) {
       if (request.method !== "POST") return errorPage(405, "この方法は使えません。");
+      const limited = await ipLimitResponse(request, env);
+      if (limited) return limited;
       return await handleDelete(request, env, deleteMatch[1]);
     }
     return notFoundPage();
