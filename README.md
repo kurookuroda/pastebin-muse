@@ -14,7 +14,7 @@
 
 ## 手元で動かす
 
-必要なもの: Node.js（テストは Node 22 以上。型の読み取りに使います）
+必要なもの: Node.js 22.19.0 以上（Wrangler の要件。テストは TypeScript の型の読み取りにも使います）
 
 ```sh
 npm install
