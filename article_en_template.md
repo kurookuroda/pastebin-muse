@@ -22,7 +22,7 @@ A Japanese edition of this article is also available: [自分専用pastebinを�
 
 > **What this article assumes**
 >
-> - It records the version that was actually built and deployed on 1 January 2027, with posting, viewing, syntax highlighting, copying, and deletion all checked
+> - It records the version that was actually built and deployed on 1 January 2027, with posting, viewing, syntax highlighting, copying, and deletion all checked. The view password was added on 2 January 2027
 > - You need a Cloudflare account (free). Chapter 3 explains how to create one
 > - Your computer needs Node.js 22.19.0 or later (a Wrangler requirement)
 > - When finished, it runs at a URL like `https://pastebin.<your-account-subdomain>.workers.dev/`. Chapter 10 explains in detail how that URL name is decided
@@ -31,13 +31,13 @@ A Japanese edition of this article is also available: [自分専用pastebinを�
 
 The finished tool behaves like this.
 
-1. Opening the top page shows a paste form. You enter the content, a title (optional), a language, a lifetime, and the post token, then submit
+1. Opening the top page shows a paste form. You enter the content, a title (optional), a language, a lifetime, a view password (optional), and the post token, then submit
 2. After posting, a success page shows the URL and a delete token
 3. Opening the URL shows the content with syntax highlighting. The raw link returns the content alone as plain text
 4. When the lifetime runs out, the paste disappears automatically. Before that, only someone with the delete token can delete it
 5. Programs can post too. Send the post token to the API and the URL comes back as JSON
 
-One boundary is decided up front. **This is a tool for you and people close to you.** Anyone who knows a URL can read that paste, but posting requires the post token. There is no index page, so there is no entrance for browsing other people's pastes.
+One boundary is decided up front. **This is a tool for you and people close to you.** Anyone who knows a URL can read that paste, except pastes with a view password; posting requires the post token. There is no index page, so there is no entrance for browsing other people's pastes.
 
 Why is a post token needed? If anyone could post, it would become a dumping ground. The KV storage free tier allows 1,000 writes a day, so heavy posting by strangers would use up the day's allowance. The post token is not a password a human memorizes; it is a long random string made from 32 or more random bytes. Instead of rate limiting, the design makes the token itself too long to guess.
 
@@ -82,6 +82,7 @@ Before writing code, fix the specification in words, so you do not wonder later 
 - `POST /api/pastes` — API post; returns JSON
 - `GET /p/<id>` — the view page
 - `GET /raw/<id>` — the content alone, as text
+- `POST /p/<id>/unlock` — view-password entry; on success it sets a pass for that paste only
 - `POST /p/<id>/delete` — deletion; delete token required
 - Malformed, missing, and expired IDs are all 404, with no distinction
 
@@ -328,7 +329,7 @@ curl -H "X-Post-Token: $TOKEN" -H "Content-Type: application/json" \
   https://pastebin.<your-account-subdomain>.workers.dev/api/pastes
 ```
 
-On success the response is 201 with the ID, URL, raw URL, expiry, and delete token as JSON. The delete token is shown only once, so keep it if deletion is a possibility.
+The JSON may also carry `view_password`; with one, only people who know the password can read that paste. On success the response is 201 with the ID, URL, raw URL, expiry, and delete token as JSON. A password-protected paste returns 401 to a plain `curl` of its raw URL; it is meant to be opened in a browser, where the password is entered. The delete token is shown only once, so keep it if deletion is a possibility.
 
 If you want an agent-style AI to use the token, do not paste the token into the chat; it stays in the conversation history. If there is a mechanism that puts secrets in a vault the AI can use without seeing the value, use that.
 
@@ -365,7 +366,8 @@ Problems met while actually building and deploying this, or likely to be met.
 
 ## Chapter 14: Safety notes
 
-- Anyone who knows a URL can read it. Do not paste secrets. A short lifetime still allows reading within that lifetime
+- A paste without a view password can be read by anyone who knows its URL. Do not paste secrets. A short lifetime still allows reading within that lifetime
+- View passwords have no limit on attempts. Avoid short or guessable patterns; use a long random string
 - Make the token a long random string, and never write it in code, a repository, or a chat
 - If the token may have leaked, generate a new one and register it again with `wrangler secret put POST_TOKEN`. The old token stops working immediately
 - The delete token is shown once per paste. Fail to keep it and the paste cannot be deleted until it expires
@@ -481,11 +483,12 @@ To have an agent-style AI build this for you, hand it the following request.
 Build a personal pastebin with TypeScript and Cloudflare Workers + KV.
 
 Specification:
-- For personal and close-circle use. Anyone with a URL can read;
-  posting requires a long random post token
+- For personal and close-circle use. Anyone with a URL can read
+  (except password-protected pastes); posting requires a long random post token
 - Routes: GET / (form), POST / (form post, success page returned as-is),
   POST /api/pastes (API post, JSON response), GET /p/<id> (view),
-  GET /raw/<id> (content only), POST /p/<id>/delete (delete token required)
+  GET /raw/<id> (content only), POST /p/<id>/unlock (view-password entry),
+  POST /p/<id>/delete (delete token required)
 - IDs are 10 alphanumeric characters. No existence check before saving
   (KV caching countermeasure)
 - Lifetimes 5m/10m/30m/1h/1d/7d/30d, default 7d, no permanent option
