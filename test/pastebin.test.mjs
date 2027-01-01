@@ -462,6 +462,38 @@ test("13. 貼り付けごとの閲覧パスワード", async () => {
   assert.equal(view.status, 200);
   assert.match(await view.text(), /locked body/);
 
+  // 試行回数の制限を超えると429（制限の実体はCloudflare側、ここでは代用品）
+  let calls = 0;
+  const limited = {
+    ...env,
+    UNLOCK_LIMITER: {
+      async limit() {
+        calls += 1;
+        return { success: calls <= 2 };
+      },
+    },
+  };
+  for (let i = 0; i < 2; i += 1) {
+    const attempt = await handleRequest(
+      req(`/p/${id}/unlock`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: formBody({ view_password: "wrong" }),
+      }),
+      limited,
+    );
+    assert.equal(attempt.status, 401);
+  }
+  const third = await handleRequest(
+    req(`/p/${id}/unlock`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: formBody({ view_password: "paste-secret" }),
+    }),
+    limited,
+  );
+  assert.equal(third.status, 429);
+
   // パスワード無しの貼り付けは今までどおり開ける
   const open = await postApiJson(env, { content: "open body" });
   const { id: openId } = await open.json();

@@ -7,6 +7,10 @@ ROOT = pathlib.Path(__file__).parent
 EN = ROOT / "en"
 
 SRC = [
+    ('// 閲覧パスワードの試行回数制限（wrangler.toml の ratelimits、1分間に2回）。',
+     '// View-password attempt limit (ratelimits in wrangler.toml, 2 per minute).'),
+    ('"試行回数が多すぎます。1分ほど待ってから試してください。"',
+     '"Too many attempts. Wait about a minute and try again."'),
     ('// 転送先は受け取らない。常にこの貼り付けの表示画面へ戻す（外部転送の防止）。',
      '// The redirect target is never taken from input; always back to this paste.'),
     ('// 仕様は ../SPEC.md（決定 P1〜P13）による。',
@@ -234,6 +238,8 @@ TEST = [
      '// The password itself is not stored'),
     ('// next に外部サイトを入れても転送先は変えられない',
      '// Even with an external site in next, the redirect target cannot change'),
+    ('// 試行回数の制限を超えると429（制限の実体はCloudflare側、ここでは代用品）',
+     '// Beyond the attempt limit: 429 (the limiter itself is Cloudflare-side; a stand-in here)'),
     ('// パスワード無しの貼り付けは今までどおり開ける',
      '// A paste without a password opens as before'),
 ]

@@ -4,6 +4,8 @@
 export interface Env {
   PASTES: KVNamespace;
   POST_TOKEN?: string;
+  // View-password attempt limit (ratelimits in wrangler.toml, 2 per minute).
+  UNLOCK_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 interface PasteRecord {
@@ -677,6 +679,12 @@ async function handlePasteUnlock(
   if (record === null) return notFoundPage();
   if (!record.view_password_hash) {
     return new Response(null, { status: 303, headers: { Location: next } });
+  }
+  if (env.UNLOCK_LIMITER) {
+    const { success } = await env.UNLOCK_LIMITER.limit({ key: `unlock:${id}` });
+    if (!success) {
+      return errorPage(429, "Too many attempts. Wait about a minute and try again.");
+    }
   }
   const [salt, hash] = record.view_password_hash.split(":");
   const password = form.get("view_password") ?? "";

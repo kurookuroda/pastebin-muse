@@ -12,3 +12,10 @@ id = "79cbe411e3224899a44fbdadedeac217"
 # 合言葉はここに書かない。
 # 配置先では `wrangler secret put POST_TOKEN`、
 # 手元では .dev.vars に書く（.dev.vars.example 参照）。
+
+# 閲覧パスワードの試行回数制限。同じ貼り付けへの入力は1分間に2回まで
+# （Cloudflareの拠点ごとの概算）。namespace_id はアカウント内で一意な整数の文字列。
+[[ratelimits]]
+name = "UNLOCK_LIMITER"
+namespace_id = "1001"
+simple = { limit = 2, period = 60 }

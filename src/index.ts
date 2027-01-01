@@ -4,6 +4,8 @@
 export interface Env {
   PASTES: KVNamespace;
   POST_TOKEN?: string;
+  // 閲覧パスワードの試行回数制限（wrangler.toml の ratelimits、1分間に2回）。
+  UNLOCK_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 interface PasteRecord {
@@ -677,6 +679,12 @@ async function handlePasteUnlock(
   if (record === null) return notFoundPage();
   if (!record.view_password_hash) {
     return new Response(null, { status: 303, headers: { Location: next } });
+  }
+  if (env.UNLOCK_LIMITER) {
+    const { success } = await env.UNLOCK_LIMITER.limit({ key: `unlock:${id}` });
+    if (!success) {
+      return errorPage(429, "試行回数が多すぎます。1分ほど待ってから試してください。");
+    }
   }
   const [salt, hash] = record.view_password_hash.split(":");
   const password = form.get("view_password") ?? "";

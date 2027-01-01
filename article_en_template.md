@@ -107,7 +107,7 @@ That last one, "503 when not configured", matters. Deploy before registering the
 
 **Display** escapes the title and content as HTML, and syntax highlighting is done in the browser by highlight.js (version pinned, with an SRI tamper-check value). With JavaScript disabled it still reads as plain text. Every page carries `noindex` (keep out of search engines) and headers that leave no copy in caches.
 
-**A view password** can be set per paste, optionally, when posting. Only a salted hash is stored, and the view page and raw open only in a browser holding that paste's own pass (a signed cookie, until the paste expires, at most 7 days). Without one, anyone with the URL can read, as before. There is no site-wide shared password: the more people it is handed to, the more easily it leaks, and a leak means changing it for everyone. A wrong password entry waits 0.5 seconds.
+**A view password** can be set per paste, optionally, when posting. Only a salted hash is stored, and the view page and raw open only in a browser holding that paste's own pass (a signed cookie, until the paste expires, at most 7 days). Without one, anyone with the URL can read, as before. There is no site-wide shared password: the more people it is handed to, the more easily it leaks, and a leak means changing it for everyone. A wrong password entry waits 0.5 seconds, and attempts on the same paste are limited to 2 per minute (Cloudflare rate limiting, approximate per location); beyond that the response is 429.
 
 **What is left out** is decided too: accounts, editing, history, search, Markdown rendering, "delete after one read", and binary data such as images. If you want any of these later, revisit the design then. "Delete after one read" in particular fits badly with KV propagation delay, so needing it means reconsidering the storage itself.
 
@@ -367,7 +367,7 @@ Problems met while actually building and deploying this, or likely to be met.
 ## Chapter 14: Safety notes
 
 - A paste without a view password can be read by anyone who knows its URL. Do not paste secrets. A short lifetime still allows reading within that lifetime
-- View passwords have no limit on attempts. Avoid short or guessable patterns; use a long random string
+- View-password attempts are limited to 2 per minute. Still avoid short or guessable patterns; use a long random string
 - Make the token a long random string, and never write it in code, a repository, or a chat
 - If the token may have leaked, generate a new one and register it again with `wrangler secret put POST_TOKEN`. The old token stops working immediately
 - The delete token is shown once per paste. Fail to keep it and the paste cannot be deleted until it expires
@@ -496,7 +496,7 @@ Specification:
   languages from a fixed list of 20
 - Unconfigured post token: every post is 503. Wrong token: 401
 - Per-paste view password, optional (salted hash only;
-  no site-wide shared password)
+  no site-wide shared password). Attempts limited to 2 per minute
 - Form posts normalize line endings to LF. API posts save as-is, BOM kept
 - Delete token shown once; only its SHA-256 hash is stored
 - Highlighting by highlight.js (pinned version + SRI);
