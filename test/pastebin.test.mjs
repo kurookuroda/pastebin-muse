@@ -1,4 +1,4 @@
-// SPEC.md の検証計画 1〜9 に対応するテスト。
+// SPEC.md の検証計画 1〜12 に対応するテスト。
 // KV はモックに差し替え、Worker 本体（src/index.ts）を直接呼ぶ。
 import { test } from "node:test";
 import assert from "node:assert/strict";
