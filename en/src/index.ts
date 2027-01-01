@@ -309,14 +309,13 @@ Wait a moment and reload.</p>
   );
 }
 
-function unlockPage(action: string, next: string, message: string): Response {
+function unlockPage(action: string, message: string): Response {
   return htmlResponse(
     page(
       "Password required",
       `<h1>Password required</h1>
 <p>${escapeHtml(message)}</p>
 <form method="post" action="${escapeHtml(action)}">
-<input type="hidden" name="next" value="${escapeHtml(next)}">
 <p><label>View password<br>
 <input type="password" name="view_password" autocomplete="current-password" required></label></p>
 <p><button type="submit">Open</button></p>
@@ -666,17 +665,14 @@ async function handleApiPost(
   );
 }
 
-function safeNext(next: string): string {
-  return next.startsWith("/") && !next.startsWith("//") ? next : "/";
-}
-
 async function handlePasteUnlock(
   request: Request,
   env: Env,
   id: string,
 ): Promise<Response> {
   const form = new URLSearchParams(await readBodyText(request));
-  const next = safeNext(form.get("next") ?? `/p/${id}`);
+  // The redirect target is never taken from input; always back to this paste.
+  const next = `/p/${id}`;
   const record = await loadPaste(env, id);
   if (record === null) return notFoundPage();
   if (!record.view_password_hash) {
@@ -689,7 +685,6 @@ async function handlePasteUnlock(
     await new Promise((resolve) => setTimeout(resolve, 500));
     return unlockPage(
       `/p/${id}/unlock`,
-      next,
       "The password for this paste is wrong.",
     );
   }
@@ -811,7 +806,6 @@ export async function handleRequest(
       if (!(await pasteUnlocked(request, viewMatch[1], record))) {
         return unlockPage(
           `/p/${viewMatch[1]}/unlock`,
-          path,
           "This paste has a password.",
         );
       }

@@ -309,14 +309,13 @@ function notFoundPage(): Response {
   );
 }
 
-function unlockPage(action: string, next: string, message: string): Response {
+function unlockPage(action: string, message: string): Response {
   return htmlResponse(
     page(
       "パスワードが必要です",
       `<h1>パスワードが必要です</h1>
 <p>${escapeHtml(message)}</p>
 <form method="post" action="${escapeHtml(action)}">
-<input type="hidden" name="next" value="${escapeHtml(next)}">
 <p><label>閲覧パスワード<br>
 <input type="password" name="view_password" autocomplete="current-password" required></label></p>
 <p><button type="submit">開く</button></p>
@@ -666,17 +665,14 @@ async function handleApiPost(
   );
 }
 
-function safeNext(next: string): string {
-  return next.startsWith("/") && !next.startsWith("//") ? next : "/";
-}
-
 async function handlePasteUnlock(
   request: Request,
   env: Env,
   id: string,
 ): Promise<Response> {
   const form = new URLSearchParams(await readBodyText(request));
-  const next = safeNext(form.get("next") ?? `/p/${id}`);
+  // 転送先は受け取らない。常にこの貼り付けの表示画面へ戻す（外部転送の防止）。
+  const next = `/p/${id}`;
   const record = await loadPaste(env, id);
   if (record === null) return notFoundPage();
   if (!record.view_password_hash) {
@@ -689,7 +685,6 @@ async function handlePasteUnlock(
     await new Promise((resolve) => setTimeout(resolve, 500));
     return unlockPage(
       `/p/${id}/unlock`,
-      next,
       "この貼り付けのパスワードが違います。",
     );
   }
@@ -811,7 +806,6 @@ export async function handleRequest(
       if (!(await pasteUnlocked(request, viewMatch[1], record))) {
         return unlockPage(
           `/p/${viewMatch[1]}/unlock`,
-          path,
           "この貼り付けにはパスワードが付いています。",
         );
       }

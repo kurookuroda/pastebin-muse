@@ -7,6 +7,8 @@ ROOT = pathlib.Path(__file__).parent
 EN = ROOT / "en"
 
 SRC = [
+    ('// 転送先は受け取らない。常にこの貼り付けの表示画面へ戻す（外部転送の防止）。',
+     '// The redirect target is never taken from input; always back to this paste.'),
     ('// 仕様は ../SPEC.md（決定 P1〜P13）による。',
      '// Follows the specification in ../SPEC.md (decisions P1-P13).'),
     ('"5m": "5分"', '"5m": "5 minutes"'),
@@ -230,6 +232,8 @@ TEST = [
      'test("13. per-paste view password"'),
     ('// パスワードそのものは保存されていない',
      '// The password itself is not stored'),
+    ('// next に外部サイトを入れても転送先は変えられない',
+     '// Even with an external site in next, the redirect target cannot change'),
     ('// パスワード無しの貼り付けは今までどおり開ける',
      '// A paste without a password opens as before'),
 ]

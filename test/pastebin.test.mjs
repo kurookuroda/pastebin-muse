@@ -437,7 +437,7 @@ test("13. 貼り付けごとの閲覧パスワード", async () => {
     req(`/p/${id}/unlock`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: formBody({ view_password: "wrong", next: `/p/${id}` }),
+      body: formBody({ view_password: "wrong" }),
     }),
     env,
   );
@@ -447,11 +447,13 @@ test("13. 貼り付けごとの閲覧パスワード", async () => {
     req(`/p/${id}/unlock`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: formBody({ view_password: "paste-secret", next: `/p/${id}` }),
+      // next に外部サイトを入れても転送先は変えられない
+      body: formBody({ view_password: "paste-secret", next: "/\\evil.example" }),
     }),
     env,
   );
   assert.equal(unlock.status, 303);
+  assert.equal(unlock.headers.get("location"), `/p/${id}`);
   const cookie = unlock.headers.get("set-cookie").split(";")[0];
   const view = await handleRequest(
     req(`/p/${id}`, { headers: { cookie } }),
